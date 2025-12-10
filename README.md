@@ -1,93 +1,173 @@
 # chrony-air-gap
 
+## Overview
+The **chrony-air-gap** script automates the setup of a local NTP (Network Time Protocol) server using **Chrony** and **xinetd** on an **air-gapped Ubuntu 24.04 (Noble)** environment. This allows systems without internet access to maintain accurate system time synchronization through a local reference clock.
 
+---
 
-## Getting started
+## Features
+- Fully automated NTP setup using Chrony and xinetd.
+- Compatible only with **Ubuntu 24.04 (Noble)** for controlled deployments.
+- Configures **Chrony** as a **local stratum 10** time source.
+- Provides both **NTP (port 123)** and **TIME protocol (RFC 868, port 37)** services.
+- Includes privilege validation and OS detection mechanisms.
+- Displays post-installation guidance and usage examples.
 
-To make it easy for you to get started with GitLab, here's a list of recommended next steps.
+---
 
-Already a pro? Just edit this README.md and make it your own. Want to make it easy? [Use the template at the bottom](#editing-this-readme)!
+## Requirements
+- **Root privileges** (the script automatically checks for this).
+- Supported OS: **Ubuntu 24.04 (Noble)**.
+- Internet access is only required during package installation.
 
-## Add your files
+---
 
-* [Create](https://docs.gitlab.com/ee/user/project/repository/web_editor.html#create-a-file) or [upload](https://docs.gitlab.com/ee/user/project/repository/web_editor.html#upload-a-file) files
-* [Add files using the command line](https://docs.gitlab.com/topics/git/add_files/#add-files-to-a-git-repository) or push an existing Git repository with the following command:
+## Installation & Usage
 
+1. Clone project to your system:
+   ```bash
+   su - root
+   git clone https://gitlab.homayouni.info/homayouni/chrony-air-gap
+   cd chrony-air-gap
+   ```
+2. Run the script:
+   ```bash
+   bash chrony-air-gap.sh
+   ```
+
+---
+
+## What the Script Does
+
+### 1. Privilege and OS Validation
+- Checks if the current user has root privileges.
+- Detects the OS version and ensures it’s Ubuntu 24.04 (Noble).
+
+### 2. Package Installation
+Installs the required packages:
+- `chrony` – the core NTP synchronization service.
+- `net-tools` – for network utilities such as `netstat`.
+- `xinetd` – super-server for TIME protocol services.
+- `rdate` – for manual time updates.
+
+### 3. Chrony Configuration
+Backs up the existing `/etc/chrony/chrony.conf` and replaces it with a custom configuration:
+```bash
+confdir /etc/chrony/conf.d
+sourcedir /run/chrony-dhcp
+sourcedir /etc/chrony/sources.d
+keyfile /etc/chrony/chrony.keys
+driftfile /var/lib/chrony/chrony.drift
+ntsdumpdir /var/lib/chrony
+logdir /var/log/chrony
+maxupdateskew 100.0
+rtcsync
+makestep 1 3
+leapsectz right/UTC
+local stratum 10
+allow all
+port 123
 ```
-cd existing_repo
-git remote add origin https://gitlab.com/homayouni.iman/chrony-air-gap.git
-git branch -M main
-git push -uf origin main
+### 4. xinetd Configuration
+The TIME protocol service configuration is stored in `/etc/xinetd.d/time`:
+```bash
+service time {
+    disable         = no
+    type            = INTERNAL
+    id              = time-stream
+    socket_type     = stream
+    protocol        = tcp
+    user            = root
+    wait            = no
+}
+
+service time {
+    disable         = yes
+    type            = INTERNAL
+    id              = time-dgram
+    socket_type     = dgram
+    protocol        = udp
+    user            = root
+    wait            = yes
+}
 ```
 
-## Integrate with your tools
+---
 
-* [Set up project integrations](https://gitlab.com/homayouni.iman/chrony-air-gap/-/settings/integrations)
+## Service Management
+### Enable Services at Boot
+```bash
+systemctl enable chrony xinetd
+```
 
-## Collaborate with your team
+### Start or Stop Services
+```bash
+systemctl start chrony xinetd
+systemctl stop chrony xinetd
+```
 
-* [Invite team members and collaborators](https://docs.gitlab.com/ee/user/project/members/)
-* [Create a new merge request](https://docs.gitlab.com/ee/user/project/merge_requests/creating_merge_requests.html)
-* [Automatically close issues from merge requests](https://docs.gitlab.com/ee/user/project/issues/managing_issues.html#closing-issues-automatically)
-* [Enable merge request approvals](https://docs.gitlab.com/ee/user/project/merge_requests/approvals/)
-* [Set auto-merge](https://docs.gitlab.com/user/project/merge_requests/auto_merge/)
+---
 
-## Test and Deploy
+## Post‑Setup Usage and Verification
+After installation, the following commands can be used:
 
-Use the built-in continuous integration in GitLab.
+| Function | Command |
+|-----------|----------|
+| **Fetch server date via HTTP (requires internet)** | `curl -sI https://google.com | grep -i '^date:' | cut -d' ' -f2- | xargs -I{} date -d "{}" +%s` |
+| **Set system date manually (epoch time)** | `date -s @epoch-time` |
+| **Check Chrony status (offset, frequency, stratum, etc.)** | `chronyc tracking` |
+| **List active NTP sources and sync status** | `chronyc sources` |
+| **List all listening ports and processes** | `netstat -puntl` |
 
-* [Get started with GitLab CI/CD](https://docs.gitlab.com/ee/ci/quick_start/)
-* [Analyze your code for known vulnerabilities with Static Application Security Testing (SAST)](https://docs.gitlab.com/ee/user/application_security/sast/)
-* [Deploy to Kubernetes, Amazon EC2, or Amazon ECS using Auto Deploy](https://docs.gitlab.com/ee/topics/autodevops/requirements.html)
-* [Use pull-based deployments for improved Kubernetes management](https://docs.gitlab.com/ee/user/clusters/agent/)
-* [Set up protected environments](https://docs.gitlab.com/ee/ci/environments/protected_environments.html)
+---
 
-***
+## Example Output
+Example of expected verification with `chronyc tracking`:
+```
+Reference ID    : 127.127.1.1 (Source: LOCAL)
+Stratum         : 10
+System time     : stable
+Last offset     : 0.000000 seconds
+Frequency       : 0.00 ppm fast
+```
 
-# Editing this README
+---
 
-When you're ready to make this README your own, just edit this file and use the handy template below (or feel free to structure it however you want - this is just a starting point!). Thanks to [makeareadme.com](https://www.makeareadme.com/) for this template.
+## Backup Information
+The script automatically creates backups before overwriting configuration files:
+- `/etc/chrony/.chrony.conf.backup`
+- `/etc/xinetd.d/.time.orig`
 
-## Suggestions for a good README
+---
 
-Every project is different, so consider which of these sections apply to yours. The sections used in the template are suggestions for most open source projects. Also keep in mind that while a README can be too long and detailed, too long is better than too short. If you think your README is too long, consider utilizing another form of documentation rather than cutting out information.
+## Notes
+- Designed for air‑gapped networks (no internet time servers required).
+- You can manually set the initial system time using `rdate` or epoch timestamps.
+- Ensure client systems (Linux/Windows) are configured to sync from this NTP server.
 
-## Name
-Choose a self-explaining name for your project.
-
-## Description
-Let people know what your project can do specifically. Provide context and add a link to any reference visitors might be unfamiliar with. A list of Features or a Background subsection can also be added here. If there are alternatives to your project, this is a good place to list differentiating factors.
-
-## Badges
-On some READMEs, you may see small images that convey metadata, such as whether or not all the tests are passing for the project. You can use Shields to add some to your README. Many services also have instructions for adding a badge.
-
-## Visuals
-Depending on what you are making, it can be a good idea to include screenshots or even a video (you'll frequently see GIFs rather than actual videos). Tools like ttygif can help, but check out Asciinema for a more sophisticated method.
-
-## Installation
-Within a particular ecosystem, there may be a common way of installing things, such as using Yarn, NuGet, or Homebrew. However, consider the possibility that whoever is reading your README is a novice and would like more guidance. Listing specific steps helps remove ambiguity and gets people to using your project as quickly as possible. If it only runs in a specific context like a particular programming language version or operating system or has dependencies that have to be installed manually, also add a Requirements subsection.
-
-## Usage
-Use examples liberally, and show the expected output if you can. It's helpful to have inline the smallest example of usage that you can demonstrate, while providing links to more sophisticated examples if they are too long to reasonably include in the README.
-
-## Support
-Tell people where they can go to for help. It can be any combination of an issue tracker, a chat room, an email address, etc.
-
-## Roadmap
-If you have ideas for releases in the future, it is a good idea to list them in the README.
-
-## Contributing
-State if you are open to contributions and what your requirements are for accepting them.
-
-For people who want to make changes to your project, it's helpful to have some documentation on how to get started. Perhaps there is a script that they should run or some environment variables that they need to set. Make these steps explicit. These instructions could also be useful to your future self.
-
-You can also document commands to lint the code or run tests. These steps help to ensure high code quality and reduce the likelihood that the changes inadvertently break something. Having instructions for running tests is especially helpful if it requires external setup, such as starting a Selenium server for testing in a browser.
-
-## Authors and acknowledgment
-Show your appreciation to those who have contributed to the project.
+---
 
 ## License
-For open source projects, say how it is licensed.
 
-## Project status
-If you have run out of energy or time for your project, put a note at the top of the README saying that development has slowed down or stopped completely. Someone may choose to fork your project or volunteer to step in as a maintainer or owner, allowing your project to keep going. You can also make an explicit request for maintainers.
+The Hand Project is licensed under the GNU General Public License v3.0 (GPL‑3.0).
+
+You are free to use, modify, and distribute this software, provided that:
+- All redistributions must include the same license and attribution.
+- Any derivative work must be released under GPL‑3.0 as well.
+- There is no warranty; this software is provided “as is”.
+
+For full license terms, see: [https://www.gnu.org/licenses/gpl-3.0.txt](https://www.gnu.org/licenses/gpl-3.0.txt)
+
+---
+
+## Author Notes
+This script is part of the **Homayouni.info Infrastructure Toolkit**, a collection of deployment and observability automation utilities designed for reliability and minimal user intervention.
+
+**Please note that this is a personal project, and before deploying it in a production environment, you should review the systemd service file and reconsider the way the Python Flask application is executed.**
+
+---
+
+## Credits
+- **Solution design & algorithms** – *Iman Homayouni*  
+- **Documentation** – *ChatGPT (OpenAI)*  
+© 2025 Homayouni.info
